@@ -40,7 +40,7 @@ SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "").strip()
 WEBAPP_URL = os.getenv("WEBAPP_URL", "https://7staratelierr.uz").strip()
 CARD_NUMBER = os.getenv("CARD_NUMBER", "5614 6821 2355 0933").strip()
 CARD_HOLDER = os.getenv("CARD_HOLDER", "Muhammadaziz Abdullayev").strip()
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip().strip('"').strip("'").replace("\n", "").replace("\r", "")
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "Abdullayevv29").strip().lstrip("@")
 REMINDER_HOURS = float(os.getenv("REMINDER_HOURS", "3"))
 
@@ -587,12 +587,21 @@ async def ask_gemini(user_text: str, lang: str, user_orders: List[Dict[str, Any]
         "generationConfig": {"temperature": 0.6, "maxOutputTokens": 450},
     }
     headers = {"Content-Type": "application/json", "x-goog-api-key": GEMINI_API_KEY}
-    for model in ("gemini-2.5-flash-lite", "gemini-2.0-flash"):
+    models = (
+        "gemini-3.5-flash-lite",
+        "gemini-3.7-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-flash",
+        "gemini-2.0-flash",
+    )
+    for model in models:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         try:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=18)) as sess:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20)) as sess:
                 async with sess.post(url, headers=headers, json=body) as resp:
                     if resp.status != 200:
+                        err_txt = (await resp.text())[:250]
+                        log.warning("Gemini model %s HTTP %s: %s", model, resp.status, err_txt)
                         continue
                     data = await resp.json()
                     cands = data.get("candidates") or []
@@ -600,7 +609,8 @@ async def ask_gemini(user_text: str, lang: str, user_orders: List[Dict[str, Any]
                         parts = (cands[0].get("content") or {}).get("parts") or []
                         if parts and parts[0].get("text"):
                             return parts[0]["text"].strip()
-        except Exception:
+        except Exception as exc:
+            log.warning("Gemini model %s exception: %s", model, exc)
             continue
     return TXT[lang]["ai_no_key"].format(admin=ADMIN_USERNAME)
 
